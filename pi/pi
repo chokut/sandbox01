@@ -1,0 +1,59 @@
+#!/bin/bash
+
+# エラー発生時にスクリプトを停止
+set -e
+
+SCRIPT_DIR=$(dirname "$(realpath "$0")")
+
+# --- 設定値 ---
+CONFIG_DIR="$HOME/.config/opencode"
+CONFIG_FILE="$CONFIG_DIR/sandbox_dir.txt"
+DEFAULT_SANDBOX="$HOME/sandbox"
+
+SANDBOX_DIR=`pwd`
+AGENT_OPTIONS=()
+
+# --- オプション解析 ---
+# "--" が現れるまではラッパーのオプションとして処理し、
+# "--" 以降はすべて opencode に渡すオプションとして配列に格納します。
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --sandbox)
+            if [[ -z "$2" ]]; then
+                echo "エラー: --sandbox オプションにはディレクトリの指定が必要です。" >&2
+                exit 1
+            fi
+            SANDBOX_DIR="$2"
+            shift 2
+            ;;
+        --)
+            shift
+            AGENT_OPTIONS=("$@")
+            break
+            ;;
+        *)
+            echo "エラー: 不明なラッパーオプション '$1' です。" >&2
+            echo "使い方: $0 [--sandbox <ディレクトリ>] -- [opencodeのオプション...]" >&2
+            exit 1
+            ;;
+    esac
+done
+
+# サンドボックスディレクトリを実際に作成し、bwrapのために絶対パスに変換
+mkdir -p "$SANDBOX_DIR"
+SANDBOX_DIR=$(realpath "$SANDBOX_DIR")
+
+exec bwrap \
+    --ro-bind / / \
+    --dev /dev \
+    --proc /proc \
+    --tmpfs /tmp \
+    --bind /run/user/`id -u` /run/user/`id -u` \
+    --bind ~/.pi ~/.pi \
+    --bind ~/tools/pi ~/tools/pi \
+    --bind $SANDBOX_DIR $SANDBOX_DIR \
+    ${SCRIPT_DIR}/raw/pi/pi \
+    -e ${SCRIPT_DIR}/pi_models.ts \
+    -e ${SCRIPT_DIR}/pi_global_history.ts \
+    "${AGENT_OPTIONS[@]}"
+
